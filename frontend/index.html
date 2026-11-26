@@ -191,8 +191,12 @@
   .money span{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-weight:600}
   .money input{padding-left:26px}
   .seg.three button{font-size:13px;padding:9px 4px}
+  .howto{background:var(--chip-on);border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.45;margin-top:4px}
+  .howto ol{margin:6px 0 4px 18px}
+  .howto small{color:var(--muted)}
   .offer-btn{flex:1;padding:12px;border-radius:8px;font-weight:700;font-size:15px;background:#8E44EC;color:#fff}
   .offer-btn:disabled{opacity:.5}
+  .d-actions .offer-btn{background:#8E44EC;color:#fff;font-weight:700}
   .ov{position:absolute;inset:0;background:var(--bg);z-index:30;overflow-y:auto;transform:translateY(100%);transition:transform .28s ease}
   .ov.open{transform:none}
   .trade-row{display:flex;align-items:center;gap:10px}
@@ -741,7 +745,14 @@ function openDetail(id, fresh){
           <button onclick="doGone('${p.id}', ${!p.gone})">${p.gone?'Volver a publicar':'Ya lo canjeé'}</button>`
         : `<button class="offer-btn" onclick="openOfferForm('${p.id}')" ${p.gone?'disabled':''}>🔄 Ofrecer canje</button>`}
       </div>
-      ${p.mine ? '' : `<div class="interest">${myOfferFor(p.id) ? `Ya le ofreciste <b>${esc(myOfferFor(p.id).title)}</b> · ${statusText(myOfferFor(p.id).status)}` : 'Ofrecé algo tuyo: le llega con foto y, si acepta, coordinan por WhatsApp.'}</div>`}`
+      ${p.mine ? `<div class="howto">
+          <b>🔄 Así funciona tu canje</b>
+          <ol><li>Los demás ven el botón <b>"Ofrecer canje"</b> en esta publicación.</li>
+          <li>Te mandan una foto de lo que ofrecen y te llega un aviso.</li>
+          <li>Aceptás o rechazás en <b>Avisos → Canjes</b>.</li>
+          <li>Si aceptás, se escriben por WhatsApp para coordinar.</li></ol>
+          ${offerCount(p.id) ? `<button class="offer-btn" style="width:100%;margin-top:6px" onclick="openTrades()">Tenés ${offerCount(p.id)} oferta${offerCount(p.id)>1?'s':''} esperando 👀</button>` : '<small>Todavía no recibiste ofertas. Compartí la app para que más gente la vea.</small>'}
+        </div>` : `<div class="interest">${myOfferFor(p.id) ? `Ya le ofreciste <b>${esc(myOfferFor(p.id).title)}</b> · ${statusText(myOfferFor(p.id).status)}` : 'Ofrecé algo tuyo: le llega con foto y, si acepta, coordinan por WhatsApp.'}</div>`}`
       : isMarket(p) ? `<div class="d-actions">
         ${p.mine ? '' : `<a class="wa ${p.wa&&!p.gone?'':'off'}" id="wa-btn" href="${p.wa?waLink(p):'#'}" target="_blank" rel="noopener">${WA_ICON} ${p.wa?'Escribir por WhatsApp':'Cargando contacto…'}</a>`}
         ${p.mine ? `<button onclick="doGone('${p.id}', ${!p.gone})">${p.gone?'Volver a publicar':'Marcar como vendido'}</button>` : ''}
