@@ -190,6 +190,31 @@
   .money{position:relative}
   .money span{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-weight:600}
   .money input{padding-left:26px}
+  .seg.three button{font-size:13px;padding:9px 4px}
+  .offer-btn{flex:1;padding:12px;border-radius:8px;font-weight:700;font-size:15px;background:#8E44EC;color:#fff}
+  .offer-btn:disabled{opacity:.5}
+  .ov{position:absolute;inset:0;background:var(--bg);z-index:30;overflow-y:auto;transform:translateY(100%);transition:transform .28s ease}
+  .ov.open{transform:none}
+  .trade-row{display:flex;align-items:center;gap:10px}
+  .trade-row img{width:64px;height:64px;border-radius:10px;object-fit:cover;flex:none;background:var(--chip)}
+  .trade-row .arrow{font-size:22px;color:#8E44EC;flex:none}
+  .trade-row .tt{min-width:0;flex:1}
+  .trade-row .tt b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .trade-row .tt small{color:var(--muted);font-size:12px}
+  .ocard{background:var(--card);border-radius:12px;padding:12px;margin:0 12px 10px;text-align:left;width:calc(100% - 24px);display:block}
+  .ocard.new{box-shadow:0 0 0 2px #8E44EC inset}
+  .ostatus{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:10px;margin-top:8px}
+  .ostatus.pending{background:#FFF4CE;color:#7a5a00}
+  .ostatus.accepted{background:#E3F6E5;color:#1f7a2e}
+  .ostatus.rejected,.ostatus.cancelled{background:var(--chip);color:var(--muted)}
+  [data-theme="dark"] .ostatus.pending{background:#3d3418;color:#f3dc92}
+  [data-theme="dark"] .ostatus.accepted{background:#1f3a24;color:#8fe39c}
+  .obtns{display:flex;gap:8px;margin-top:10px}
+  .obtns button,.obtns a{flex:1;padding:10px;border-radius:8px;font-weight:700;font-size:14px;background:var(--chip);text-align:center;text-decoration:none;color:inherit;display:flex;align-items:center;justify-content:center;gap:6px}
+  .obtns .ok{background:var(--green);color:#fff}
+  .obtns .wa{background:#25D366;color:#fff}
+  .osec{padding:14px 16px 8px;font-weight:700;font-size:15px;color:var(--muted)}
+  .big-photo{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:12px;background:var(--chip)}
   .quality{background:var(--card);border-radius:10px;padding:12px 14px;display:flex;align-items:center;gap:12px}
   .qstars{display:flex;gap:2px;line-height:0}
   .qstar{display:inline-block;width:28px;height:28px}
@@ -266,9 +291,10 @@
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
         <input id="q" placeholder="Buscar en Rescatá" oninput="renderFeed()">
       </div>
-      <div class="seg" id="seg">
-        <button data-sec="free" class="on" onclick="setSection('free')">🆓 Gratis / Encontrar</button>
-        <button data-sec="market" onclick="setSection('market')">💲 Ventas / Canjes</button>
+      <div class="seg three" id="seg">
+        <button data-sec="free" class="on" onclick="setSection('free')">🆓 Gratis</button>
+        <button data-sec="sale" onclick="setSection('sale')">💲 Ventas</button>
+        <button data-sec="swap" onclick="setSection('swap')">🔄 Canjes</button>
       </div>
       <div class="chips" id="filter-chips"></div>
     </div>
@@ -349,8 +375,12 @@
   <!-- AVISOS -->
   <section class="screen" id="s-alerts">
     <div class="bar"><h2>Avisos</h2></div>
-    <div id="push-card"></div>
-    <div id="alerts"></div>
+    <div class="seg" id="alerts-seg" style="margin:10px 12px 0">
+      <button data-a="news" class="on" onclick="setAlertsTab('news')">🔔 Novedades</button>
+      <button data-a="trades" onclick="setAlertsTab('trades')">🔄 Canjes <span id="trades-n"></span></button>
+    </div>
+    <div id="alerts-news"><div id="push-card"></div><div id="alerts"></div></div>
+    <div id="alerts-trades" style="display:none"></div>
   </section>
 
   <!-- PERFIL -->
@@ -379,6 +409,8 @@
   </section>
 
   <div class="detail" id="detail"></div>
+  <div class="ov" id="offer-ov"></div>
+  <div class="ov" id="trade-ov"></div>
 
   <nav class="nav">
     <button class="on" data-go="feed" onclick="go('feed')"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Explorar</button>
@@ -492,7 +524,8 @@ async function boot(){
     mode='online'; hideBanner();
     await refresh();
     initPush(); loadStats();
-    if(new URLSearchParams(location.search).get('p')){ await openFromUrl(location.href); history.replaceState(null,'',location.pathname); }
+    loadOffers();
+    if(new URLSearchParams(location.search).get('p') || new URLSearchParams(location.search).get('offer')){ await openFromUrl(location.href); history.replaceState(null,'',location.pathname); }
     setInterval(()=>{ if(!document.hidden) refresh(true); }, POLL_MS);
     document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) refresh(true); });
   }catch(e){
@@ -575,9 +608,9 @@ function go(name){
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   $('s-'+name).classList.add('active');
   document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('on', b.dataset.go===name));
-  closeDetail();
+  closeDetail(); closeOv('offer-ov'); closeOv('trade-ov');
   if(name==='feed') renderFeed();
-  if(name==='publish' && !photo && !$('f-title').value) setKind(section==='market' ? 'sale' : 'free');
+  if(name==='publish' && !photo && !$('f-title').value) setKind(section);
   if(name==='alerts'){ renderAlerts(); ls.set('rescata_seen', Date.now()); updateDot(); }
   if(name==='profile') renderProfile();
 }
@@ -613,13 +646,13 @@ function card(p){
 function renderFeed(){
   if(mode==='loading') return;
   const q = $('q').value.toLowerCase().trim();
-  let list = posts.filter(p=>(section==='market' ? isMarket(p) : !isMarket(p)) && (filter==='Todo'||p.cat===filter) &&
+  let list = posts.filter(p=>(section==='free' ? !isMarket(p) : p.kind===section) && (filter==='Todo'||p.cat===filter) &&
     (!q || (p.title+' '+p.desc+' '+p.street+' '+p.hood).toLowerCase().includes(q)));
   list.sort((a,b)=> (a.gone-b.gone) || (nearMe && a.distance_km!=null && b.distance_km!=null ? a.distance_km-b.distance_km : b.t-a.t));
-  $('feed-title').textContent = section==='market' ? (nearMe ? 'Ventas y canjes cerca tuyo' : 'Ventas y canjes') : (nearMe ? 'Lo más cerca tuyo' : 'Encontrado recientemente');
+  $('feed-title').textContent = section==='sale' ? (nearMe ? 'Ventas cerca tuyo' : 'En venta') : section==='swap' ? (nearMe ? 'Canjes cerca tuyo' : 'Para canjear') : (nearMe ? 'Lo más cerca tuyo' : 'Encontrado recientemente');
   $('count-lbl').textContent = list.length + ' objeto' + (list.length===1?'':'s');
   $('grid').innerHTML = list.length ? list.map(card).join('') :
-    `<div class="empty" style="grid-column:1/-1">${section==='market' ? 'Todavía no hay ventas ni canjes.<br>¿Tenés algo para vender o cambiar?' : 'No hay hallazgos acá todavía.<br>¡Sé el primero en publicar uno!'}</div>`;
+    `<div class="empty" style="grid-column:1/-1">${section==='sale' ? 'Todavía no hay nada en venta.<br>¿Tenés algo para vender?' : section==='swap' ? 'Todavía no hay canjes.<br>¿Tenés algo que quieras cambiar por otra cosa?' : 'No hay hallazgos acá todavía.<br>¡Sé el primero en publicar uno!'}</div>`;
 }
 // Escucha el GPS unos segundos y se queda con la lectura más precisa
 function getPos(opts={}){
@@ -703,7 +736,13 @@ function openDetail(id, fresh){
       <h1>${esc(p.title)}</h1>
       ${isMarket(p) ? priceLabel(p,true) + `<div class="d-meta" style="font-weight:600">${p.kind==='sale'?'En venta':'Para canje'} · ${esc(p.cat)}</div>` : `<div class="d-free">GRATIS · ${esc(p.cat)}</div>`}
       <div class="d-meta">Publicado ${ago(p.t)} en ${esc(p.hood||p.street)}${p.distance_km!=null?' · '+km(p.distance_km):''}</div>
-      ${isMarket(p) ? `<div class="d-actions">
+      ${p.kind==='swap' ? `<div class="d-actions">
+        ${p.mine ? `<button class="main" style="background:#8E44EC" onclick="openTrades('received')">🔄 Ver ofertas${offerCount(p.id)?` (${offerCount(p.id)})`:''}</button>
+          <button onclick="doGone('${p.id}', ${!p.gone})">${p.gone?'Volver a publicar':'Ya lo canjeé'}</button>`
+        : `<button class="offer-btn" onclick="openOfferForm('${p.id}')" ${p.gone?'disabled':''}>🔄 Ofrecer canje</button>`}
+      </div>
+      ${p.mine ? '' : `<div class="interest">${myOfferFor(p.id) ? `Ya le ofreciste <b>${esc(myOfferFor(p.id).title)}</b> · ${statusText(myOfferFor(p.id).status)}` : 'Ofrecé algo tuyo: le llega con foto y, si acepta, coordinan por WhatsApp.'}</div>`}`
+      : isMarket(p) ? `<div class="d-actions">
         ${p.mine ? '' : `<a class="wa ${p.wa&&!p.gone?'':'off'}" id="wa-btn" href="${p.wa?waLink(p):'#'}" target="_blank" rel="noopener">${WA_ICON} ${p.wa?'Escribir por WhatsApp':'Cargando contacto…'}</a>`}
         ${p.mine ? `<button onclick="doGone('${p.id}', ${!p.gone})">${p.gone?'Volver a publicar':'Marcar como vendido'}</button>` : ''}
       </div>` : `<div class="d-actions">
@@ -728,7 +767,7 @@ function openDetail(id, fresh){
   if(!fresh) $('detail').scrollTop = 0;
   $('detail').classList.add('open');
   if(p.gps && $('d-map')) setTimeout(()=>{ if($('d-map') && !detailMap) detailMap = makeMap($('d-map'), p.gps, false); }, 280);
-  if(isMarket(p) && !p.mine && !p.wa && mode==='online') loadContact(p.id);
+  if(p.kind==='sale' && !p.mine && !p.wa && mode==='online') loadContact(p.id);
 }
 const WA_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></svg>';
 function waLink(p){
@@ -768,6 +807,21 @@ function doRemove(id){
 /* ---------- publicar ---------- */
 const PHOTO_EMPTY = `<div class="cam"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></div><b style="color:var(--text)">Sacá una foto del objeto</b><span style="font-size:13px">Tocá para abrir la cámara</span>`;
 function setPhotoBox(){ $('photo-box').innerHTML = photo ? `<img src="${photo}" alt=""><span class="change">Cambiar foto</span>` : PHOTO_EMPTY; }
+function compressPhoto(f){
+  return new Promise((res, rej)=>{
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const max=1080, sc=Math.min(1, max/Math.max(img.width,img.height));
+      const c=document.createElement('canvas'); c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      let q=.8, out=c.toDataURL('image/jpeg',q);
+      while(out.length>1.3e6 && q>.4){ q-=.1; out=c.toDataURL('image/jpeg',q); }
+      URL.revokeObjectURL(url); res(out);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('foto')); };
+    img.src = url;
+  });
+}
 function onPhoto(input){
   const f = input.files && input.files[0]; if(!f) return;
   const img = new Image(), url = URL.createObjectURL(f);
@@ -868,7 +922,7 @@ async function doPublish(){
     if(kind!=='free') ls.set('rescata_wa', extra.wa);
     const wasEffective = qualityParts(); const effective = kind==='free' && wasEffective.photo && wasEffective.desc && wasEffective.loc;
     if(kind!=='free'){
-      posts.unshift(p); resetForm(); filter='Todo'; renderChips(); go('feed'); setSection('market');
+      posts.unshift(p); resetForm(); filter='Todo'; renderChips(); go('feed'); setSection(kind);
       celebrate(`<div class="cel-medal">${kind==='sale'?'💲':'🔄'}</div><h3>¡Publicado en ${kind==='sale'?'Ventas':'Canjes'}!</h3>
         <p>Los interesados te van a escribir directo a tu WhatsApp.${mode==='online'?' Ya le avisamos a la gente.':''}</p><p style="margin-top:8px;font-size:12.5px">Las ventas y canjes no suman para tu rango: eso queda para los hallazgos gratis 🌱</p>`, 'publish');
       return;
@@ -906,7 +960,8 @@ async function initPush(){
         if(ev.data.type==='push'){
           const d = ev.data.data || {};
           if(popsOn()){
-            showPop({ key:d.tag, title:d.title, body:d.body, img:d.image, postId:d.post_id, kind:d.type });
+            showPop({ key:d.tag, title:d.title, body:d.body, img:d.image, postId:d.post_id, kind:(d.type||'').startsWith('offer')?'offer':d.type, offerId:d.offer_id });
+            if((d.type||'').startsWith('offer')) loadOffers();
             // Ya lo viste en el cartel: sacamos la notificación del sistema
             swReg && swReg.getNotifications({tag:d.tag}).then(ns=>ns.forEach(n=>n.close())).catch(()=>{});
           }
@@ -984,12 +1039,163 @@ async function setRadius(r){
   renderPush(); toast(r ? 'Solo te avisamos de lo que esté a menos de 5 km' : 'Te avisamos de todo');
 }
 async function openFromUrl(u){
-  let id=null; try{ id = new URL(u, location.href).searchParams.get('p'); }catch(e){}
+  let id=null, oid=null; try{ const sp = new URL(u, location.href).searchParams; id = sp.get('p'); oid = sp.get('offer'); }catch(e){}
+  if(oid){ openTrades(); await loadOffers(); openOffer(oid); return; }
   if(!id) return;
   go('feed');
   let p = findPost(id);
   if(!p && mode==='online'){ try{ p = (await api('/api/posts/'+encodeURIComponent(id))).post; patch(p); }catch(e){} }
   if(p) openDetail(p.id, p); else toast('Esa publicación ya no está disponible');
+}
+
+/* ---------- canjes: ofertas ---------- */
+let offers = { received: [], sent: [] };
+const statusText = st => ({pending:'⏳ Esperando respuesta', accepted:'✅ Aceptado', rejected:'❌ Rechazado', cancelled:'Cancelada'})[st] || st;
+const offerCount = postId => offers.received.filter(o=>o.post.id===postId && o.status==='pending').length;
+const myOfferFor = postId => offers.sent.find(o=>o.post.id===postId && o.status!=='cancelled');
+async function loadOffers(){
+  if(mode!=='online') return;
+  try{ offers = await api('/api/offers'); }catch(e){}
+  const n = offers.received.filter(o=>o.status==='pending').length;
+  $('trades-n').textContent = n ? `(${n})` : ''; updateDot();
+  if($('alerts-trades').style.display!=='none') renderTrades();
+}
+let alertsTab = 'news';
+function setAlertsTab(t){
+  alertsTab = t;
+  document.querySelectorAll('#alerts-seg button').forEach(b=>b.classList.toggle('on', b.dataset.a===t));
+  $('alerts-news').style.display = t==='news' ? 'block' : 'none';
+  $('alerts-trades').style.display = t==='trades' ? 'block' : 'none';
+  if(t==='trades'){ renderTrades(); loadOffers(); ls.set('rescata_trades_seen', Date.now()); updateDot(); }
+}
+function openTrades(){ closeDetail(); go('alerts'); setAlertsTab('trades'); }
+function tradeWaLink(o){
+  const msg = o.role==='received'
+    ? `Hola ${o.from}! Acepté tu canje en Rescatá: tu "${o.title}" por mi "${o.post.title}". ¿Cómo coordinamos?`
+    : `Hola ${o.post.owner}! Aceptaste mi canje en Rescatá: mi "${o.title}" por tu "${o.post.title}". ¿Cómo coordinamos?`;
+  return `https://wa.me/${o.wa}?text=${encodeURIComponent(msg)}`;
+}
+function tradeCard(o){
+  const seenT = ls.get('rescata_trades_seen', 0);
+  const isNew = o.role==='received' ? (o.status==='pending' && o.t>seenT) : (o.rt && o.rt>seenT);
+  const theirs = o.role==='received' ? `<b>${esc(o.from)}</b> te ofrece` : `Ofreciste a <b>${esc(o.post.owner)}</b>`;
+  let btns = '';
+  if(o.role==='received' && o.status==='pending') btns = `<div class="obtns"><button onclick="event.stopPropagation();respondOffer('${o.id}',false)">Rechazar</button><button class="ok" onclick="event.stopPropagation();respondOffer('${o.id}',true)">✓ Aceptar</button></div>`;
+  if(o.status==='accepted' && o.wa) btns = `<div class="obtns"><a class="wa" href="${tradeWaLink(o)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${WA_ICON} Coordinar por WhatsApp</a></div>`;
+  if(o.role==='sent' && o.status==='pending') btns = `<div class="obtns"><button onclick="event.stopPropagation();cancelOffer('${o.id}')">Cancelar oferta</button></div>`;
+  return `<div class="ocard ${isNew?'new':''}" onclick="openOffer('${o.id}')" role="button">
+    <div style="font-size:13px;margin-bottom:8px">${theirs} · <span style="color:var(--muted)">${ago(o.t)}</span></div>
+    <div class="trade-row">
+      <img src="${esc(o.img)}" alt=""><div class="arrow">⇄</div><img src="${esc(o.post.img)}" alt="">
+      <div class="tt"><b>${esc(o.title)}</b><small>por ${o.role==='received'?'tu':'su'} "${esc(o.post.title)}"</small></div>
+    </div>
+    <span class="ostatus ${o.status}">${statusText(o.status)}</span>${btns}</div>`;
+}
+function renderTrades(){
+  if(mode!=='online'){ $('alerts-trades').innerHTML = '<div class="empty">Los canjes necesitan conexión con el servidor.</div>'; return; }
+  const r = offers.received, sn = offers.sent;
+  let h = `<div class="osec">📥 Ofertas recibidas</div>` + (r.length ? r.map(tradeCard).join('') : `<div class="empty" style="padding:16px 30px">Todavía nadie te ofreció un canje.<br>Publicá algo en <b>🔄 Canjes</b> para recibir ofertas.</div>`);
+  h += `<div class="osec">📤 Ofertas que hiciste</div>` + (sn.length ? sn.map(tradeCard).join('') : `<div class="empty" style="padding:16px 30px">No ofreciste ningún canje todavía.</div>`);
+  $('alerts-trades').innerHTML = h;
+}
+const findOffer = id => offers.received.find(o=>o.id===id) || offers.sent.find(o=>o.id===id);
+async function openOffer(id){
+  let o = findOffer(id);
+  if(!o){ await loadOffers(); o = findOffer(id); }
+  if(!o){ toast('Esa oferta ya no está disponible'); return; }
+  const ov=$('trade-ov');
+  ov.innerHTML = `<div class="bar"><button onclick="closeOv('trade-ov')" aria-label="Volver"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Oferta de canje</h2></div>
+    <div class="form">
+      <img class="big-photo" src="${esc(o.img)}" alt="">
+      <div class="card"><div class="d-meta">${o.role==='received'?`${esc(o.from)} te ofrece`:'Ofreciste'}</div><h1 style="font-size:21px;margin:2px 0 6px">${esc(o.title)}</h1>
+        <p style="font-size:15px;line-height:1.45">${esc(o.desc)||'<span style="color:var(--muted)">Sin descripción</span>'}</p>
+        <span class="ostatus ${o.status}">${statusText(o.status)}</span></div>
+      <div class="card"><div class="d-meta" style="margin-bottom:8px">A cambio de ${o.role==='received'?'tu':'su'} publicación</div>
+        <div class="trade-row" onclick="closeOv('trade-ov');openFromUrl('?p=${o.post.id}')" style="cursor:pointer"><img src="${esc(o.post.img)}" alt=""><div class="tt"><b>${esc(o.post.title)}</b><small>Ver publicación →</small></div></div></div>
+      ${o.role==='received' && o.status==='pending' ? `<div class="obtns"><button onclick="respondOffer('${o.id}',false)">Rechazar</button><button class="ok" onclick="respondOffer('${o.id}',true)">✓ Aceptar canje</button></div>
+        <p class="hint" style="text-align:center">Si aceptás, los dos van a poder escribirse por WhatsApp para coordinar.</p>` : ''}
+      ${o.status==='accepted' && o.wa ? `<div class="obtns"><a class="wa" href="${tradeWaLink(o)}" target="_blank" rel="noopener">${WA_ICON} Coordinar por WhatsApp</a></div>` : ''}
+      ${o.role==='sent' && o.status==='pending' ? `<div class="obtns"><button onclick="cancelOffer('${o.id}')">Cancelar oferta</button></div>` : ''}
+    </div>`;
+  ov.scrollTop=0; ov.classList.add('open');
+}
+function closeOv(id){ $(id).classList.remove('open'); }
+async function respondOffer(id, accept){
+  const go2 = async () => {
+    try{
+      const r = await api(`/api/offers/${id}/respond`, {method:'POST', body:JSON.stringify({accept})});
+      const i = offers.received.findIndex(o=>o.id===id); if(i>=0) offers.received[i] = r.offer;
+      renderTrades(); $('trade-ov').classList.contains('open') && openOffer(id); loadOffers();
+      if(accept) celebrate(`<div class="cel-medal">🤝</div><h3>¡Canje aceptado!</h3><p>Le avisamos a <b>${esc(r.offer.from)}</b>. Escribile por WhatsApp para coordinar el intercambio.</p>
+        <a class="big-btn" style="display:flex;align-items:center;justify-content:center;gap:6px;background:#25D366;text-decoration:none;margin-top:14px" href="${tradeWaLink(r.offer)}" target="_blank" rel="noopener">${WA_ICON} Escribir ahora</a>`, 'rankup');
+      else toast('Oferta rechazada. Le avisamos.');
+    }catch(e){ toast(e.message); }
+  };
+  if(accept) confirmSheet('¿Aceptar este canje?','Se le avisa a la otra persona y los dos ven el WhatsApp del otro para coordinar.','Aceptar','ok', go2);
+  else confirmSheet('¿Rechazar la oferta?','Le avisamos a la otra persona que no te interesa.','Rechazar','bad', go2);
+}
+async function cancelOffer(id){
+  confirmSheet('¿Cancelar tu oferta?','La otra persona ya no la va a ver.','Cancelar oferta','bad', async ()=>{
+    try{ await api(`/api/offers/${id}/cancel`, {method:'POST', body:'{}'}); closeOv('trade-ov'); await loadOffers(); renderTrades(); toast('Oferta cancelada'); }catch(e){ toast(e.message); }
+  });
+}
+
+// Formulario para ofrecer un canje
+let offerPhoto = null, offerPost = null;
+function openOfferForm(postId){
+  if(mode!=='online'){ toast('Para ofrecer un canje necesitás conexión con el servidor'); return; }
+  const p = findPost(postId); if(!p) return;
+  needName(()=>{
+    offerPost = p; offerPhoto = null;
+    const ov=$('offer-ov');
+    ov.innerHTML = `<div class="bar"><button onclick="closeOv('offer-ov')" aria-label="Cerrar"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button><h2>Ofrecer canje</h2><button class="pub" id="of-top" onclick="sendOffer()" disabled>Enviar</button></div>
+      <div class="form">
+        <div class="card"><div class="d-meta" style="margin-bottom:8px">Querés <b>${esc(p.title)}</b>${p.swap_for?` · acepta: ${esc(p.swap_for)}`:''}</div>
+          <div class="trade-row"><img src="${esc(p.img)}" alt=""><div class="arrow">⇄</div><div class="tt"><b>¿Qué le ofrecés?</b><small>Sacale una foto a lo tuyo</small></div></div></div>
+        <div class="card">
+          <label class="photo-box" for="of-cam" id="of-photo"></label>
+          <div class="photo-actions"><label for="of-cam">📷 Cámara</label><label for="of-gal">🖼️ Galería</label></div>
+          <input type="file" id="of-cam" accept="image/*" capture="environment" hidden onchange="onOfferPhoto(this)">
+          <input type="file" id="of-gal" accept="image/*" hidden onchange="onOfferPhoto(this)">
+        </div>
+        <div class="card">
+          <label class="lbl" for="of-title">¿Qué ofrecés?</label>
+          <input class="field" id="of-title" maxlength="60" placeholder="Ej: Bici rodado 20, libros, una lámpara…" oninput="checkOffer()">
+          <label class="lbl" for="of-desc" style="margin-top:12px">Contale cómo está <small style="font-weight:400">(opcional)</small></label>
+          <textarea class="field" id="of-desc" maxlength="300" placeholder="Estado, tamaño, por qué te interesa el canje…" oninput="checkOffer()"></textarea>
+          <label class="lbl" for="of-wa" style="margin-top:12px">Tu WhatsApp</label>
+          <input class="field" id="of-wa" inputmode="tel" placeholder="Ej: 11 2345-6789" value="${esc(ls.get('rescata_wa',''))}" oninput="checkOffer()">
+          <p class="hint" id="of-wa-hint">Solo se lo mostramos si acepta el canje.</p>
+        </div>
+        <button class="big-btn" id="of-btn" onclick="sendOffer()" disabled style="background:#8E44EC">🔄 Enviar oferta</button>
+        <p class="hint" style="text-align:center;margin-bottom:10px">A ${esc(p.user||'la otra persona')} le llega un aviso con la foto de lo que ofrecés.</p>
+      </div>`;
+    setOfferPhotoBox(); ov.scrollTop=0; ov.classList.add('open');
+  });
+}
+function setOfferPhotoBox(){ $('of-photo').innerHTML = offerPhoto ? `<img src="${offerPhoto}" alt=""><span class="change">Cambiar foto</span>` : PHOTO_EMPTY.replace('Sacá una foto del objeto','Sacale una foto a lo que ofrecés'); }
+async function onOfferPhoto(input){
+  const f = input.files && input.files[0]; input.value=''; if(!f) return;
+  try{ offerPhoto = await compressPhoto(f); setOfferPhotoBox(); checkOffer(); }catch(e){ toast('No pude leer esa foto, probá con otra'); }
+}
+function checkOffer(){
+  const waOk = !!normWA($('of-wa').value), w=$('of-wa').value.trim();
+  const ok = offerPhoto && $('of-title').value.trim() && waOk && !busy;
+  $('of-btn').disabled = !ok; $('of-top').disabled = !ok;
+  $('of-wa-hint').style.color = w && !waOk ? 'var(--red)' : '';
+  $('of-wa-hint').textContent = w && !waOk ? 'Ese número no parece válido. Ej: 11 2345-6789' : 'Solo se lo mostramos si acepta el canje.';
+}
+async function sendOffer(){
+  if($('of-btn').disabled || busy) return;
+  busy = true; $('of-btn').innerHTML = '<span class="spin"></span>Enviando…';
+  try{
+    const r = await api(`/api/posts/${offerPost.id}/offers`, {method:'POST', body:JSON.stringify({ title:$('of-title').value.trim(), desc:$('of-desc').value.trim(), wa:$('of-wa').value.trim(), image:offerPhoto })}, 60000);
+    ls.set('rescata_wa', $('of-wa').value.trim());
+    offers.sent.unshift(r.offer);
+    closeOv('offer-ov'); openDetail(offerPost.id);
+    celebrate(`<div class="cel-medal">🔄</div><h3>¡Oferta enviada!</h3><p>Le avisamos a <b>${esc(offerPost.user||'quien publicó')}</b>. Cuando responda te llega un aviso; lo seguís en <b>Avisos → Canjes</b>.</p>`, 'publish');
+  }catch(e){ toast(e.message); }
+  finally{ busy=false; const b=$('of-btn'); if(b){ b.textContent='🔄 Enviar oferta'; checkOffer(); } }
 }
 
 /* ---------- avisos ---------- */
@@ -1003,6 +1209,14 @@ async function loadNotifs(){
       notif.nearby.filter(p=>p.t>lastPollAt).forEach(p=>showPop({ key:'post-'+p.id, kind:'post',
         title:`${p.kind==='sale'?'💲 En venta':p.kind==='swap'?'🔄 Para canje':'📍 Nuevo'}${(p.hood||p.street)?' · '+(p.hood||p.street):''}`, body:p.title+(p.kind==='sale'&&p.price?' — '+money(p.price):'')+(p.desc?' — '+p.desc.slice(0,80):''), img:p.img, postId:p.id }));
     }
+    if(lastPollAt){
+      (notif.offers_in||[]).filter(o=>o.t>lastPollAt).forEach(o=>showPop({ key:'offer-'+o.id, kind:'offer',
+        title:`🔄 ${o.from} te ofrece un canje`, body:`"${o.title}" por tu "${o.post.title}". Tocá para verlo.`, img:o.img, offerId:o.id }));
+      (notif.offers_upd||[]).filter(o=>o.rt>lastPollAt).forEach(o=>showPop({ key:'offer-resp-'+o.id, kind:'offer',
+        title: o.status==='accepted' ? `✅ ¡${o.post.owner} aceptó tu canje!` : `❌ ${o.post.owner} rechazó tu oferta`,
+        body: `"${o.title}" por "${o.post.title}"`, img:o.post.img, offerId:o.id }));
+      if((notif.offers_in||[]).some(o=>o.t>lastPollAt) || (notif.offers_upd||[]).some(o=>o.rt>lastPollAt)) loadOffers();
+    }
     lastPollAt = notif.now || Date.now();
   }catch(e){}
   updateDot(); if($('s-alerts').classList.contains('active')) renderAlerts();
@@ -1012,18 +1226,18 @@ async function loadNotifs(){
 const popsOn = () => ls.get('rescata_popups', true);
 let popSeen = new Set(ls.get('rescata_popseen', []));
 function rememberPop(k){ popSeen.add(k); const arr=[...popSeen].slice(-300); popSeen=new Set(arr); ls.set('rescata_popseen', arr); }
-function showPop({key, title, body, img, postId, kind}, force){
+function showPop({key, title, body, img, postId, kind, offerId}, force){
   if(!force && (!popsOn() || !key || popSeen.has(key))) return;
   if(key) rememberPop(key);
   const w=$('popwrap'); while(w.children.length>=3) w.firstChild.remove();
   const el=document.createElement('div'); el.className='pop'; el.setAttribute('role','alert');
-  el.innerHTML = `${img?`<img src="${esc(img)}" alt="">`:`<div class="ic">${kind==='interest'?'🙋':'📍'}</div>`}
+  el.innerHTML = `${img?`<img src="${esc(img)}" alt="">`:`<div class="ic">${kind==='interest'?'🙋':kind==='offer'?'🔄':'📍'}</div>`}
     <div class="tx"><small>RESCATÁ · ahora</small><b>${esc(title)}</b><span>${esc(body||'')}</span></div>
     <button class="x" aria-label="Cerrar">✕</button><div class="timer"></div>`;
   let closed=false;
   const close=()=>{ if(closed) return; closed=true; clearTimeout(el._t); el.style.transform=''; el.classList.remove('show'); setTimeout(()=>el.remove(),320); };
   el.querySelector('.x').onclick = e => { e.stopPropagation(); close(); };
-  el.onclick = () => { close(); if(postId) openFromUrl('?p='+postId); };
+  el.onclick = () => { close(); if(offerId) openFromUrl('?offer='+offerId); else if(postId) openFromUrl('?p='+postId); };
   let y0=null, dy=0;
   el.addEventListener('touchstart', e=>{ y0=e.touches[0].clientY; dy=0; el.style.transition='none'; }, {passive:true});
   el.addEventListener('touchmove', e=>{ if(y0==null) return; dy=Math.min(0, e.touches[0].clientY-y0); el.style.transform=`translateY(${dy}px)`; }, {passive:true});
@@ -1041,7 +1255,9 @@ function togglePops(){
 function renderPopsSwitch(){ $('pops-switch').classList.toggle('on', popsOn()); }
 function updateDot(){
   const seen = ls.get('rescata_seen', 0);
-  const n = notif.interests.filter(x=>x.t>seen).length + notif.nearby.filter(x=>x.t>seen).length;
+  const tseen = ls.get('rescata_trades_seen', 0);
+  const n = notif.interests.filter(x=>x.t>seen).length + notif.nearby.filter(x=>x.t>seen).length
+    + offers.received.filter(o=>o.status==='pending' && o.t>tseen).length + offers.sent.filter(o=>o.rt && o.rt>tseen).length;
   $('dot').textContent = n>9?'9+':n; $('dot').style.display = n && !$('s-alerts').classList.contains('active') ? 'block' : 'none';
 }
 function renderAlerts(){

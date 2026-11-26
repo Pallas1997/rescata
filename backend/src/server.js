@@ -335,7 +335,17 @@ async function notifications(req, res, url) {
     [dev.id, lat, lng, since]
   );
   const near = nearby.rows.filter(r => r.distance_km == null || r.distance_km <= radius);
+  const offersIn = await pool.query(
+    `SELECT ${OFFER_COLS} FROM offers o JOIN posts p ON p.id = o.post_id
+      WHERE p.author_id = $1 AND o.status = 'pending' AND o.created_at > $2 AND NOT p.hidden ORDER BY o.created_at DESC LIMIT 30`,
+    [dev.id, since]);
+  const offersUpd = await pool.query(
+    `SELECT ${OFFER_COLS} FROM offers o JOIN posts p ON p.id = o.post_id
+      WHERE o.from_device = $1 AND o.status IN ('accepted','rejected') AND o.responded_at > $2 ORDER BY o.responded_at DESC LIMIT 30`,
+    [dev.id, since]);
   send(req, res, 200, {
+    offers_in: offersIn.rows.map(r => shapeOffer(r, base, dev.id)),
+    offers_upd: offersUpd.rows.map(r => shapeOffer(r, base, dev.id)),
     interests: interests.rows.map(r => ({
       post_id: r.id, title: r.title, who: r.device_name, img: `${base}/api/posts/${r.id}/image`,
       t: new Date(r.created_at).getTime(),
@@ -343,6 +353,110 @@ async function notifications(req, res, url) {
     nearby: near.map(r => shape(r, base)),
     now: Date.now(),
   });
+}
+
+// ---------- ofertas de canje ----------
+const OFFER_COLS = `o.id, o.post_id, o.from_device, o.from_name, o.title, o.description, o.status,
+  o.created_at, o.responded_at, o.wa_phone AS from_wa,
+  p.title AS post_title, p.author_id, p.author_name, p.wa_phone AS owner_wa, p.gone AS post_gone`;
+
+function shapeOffer(r, base, devId) {
+  const mine = r.from_device === devId;           // yo hice la oferta
+  const accepted = r.status === 'accepted';
+  return {
+    id: r.id,
+    role: mine ? 'sent' : 'received',
+    post: { id: r.post_id, title: r.post_title, img: `${base}/api/posts/${r.post_id}/image`, owner: r.author_name, gone: r.post_gone },
+    from: r.from_name,
+    title: r.title,
+    desc: r.description,
+    img: `${base}/api/offers/${r.id}/image`,
+    status: r.status,
+    t: new Date(r.created_at).getTime(),
+    rt: r.responded_at ? new Date(r.responded_at).getTime() : null,
+    // El WhatsApp de la otra persona solo se revela cuando el canje fue aceptado
+    wa: accepted ? (mine ? r.owner_wa : r.from_wa) || null : null,
+  };
+}
+
+async function offerById(id) {
+  const { rows } = await pool.query(`SELECT ${OFFER_COLS} FROM offers o JOIN posts p ON p.id = o.post_id WHERE o.id = $1`, [id]);
+  return rows[0] || null;
+}
+
+async function createOffer(req, res, postId) {
+  const dev = deviceOf(req);
+  const body = await readJson(req);
+  const { rows } = await pool.query('SELECT id, title, kind, author_id, gone, hidden FROM posts WHERE id = $1', [postId]);
+  const post = rows[0];
+  if (!post || post.hidden) throw new HttpError(404, 'La publicación no existe.');
+  if (post.kind !== 'swap') throw new HttpError(400, 'Esta publicación no es de canje.');
+  if (post.gone) throw new HttpError(400, 'Este canje ya no está disponible.');
+  if (post.author_id === dev.id) throw new HttpError(400, 'No podés ofrecerte un canje a vos mismo.');
+  const title = str(body.title, 60);
+  if (!title) throw new HttpError(400, 'Poné qué ofrecés.');
+  const wa = normalizeWhatsApp(body.wa);
+  if (!wa) throw new HttpError(400, 'Poné un WhatsApp válido (ej: 11 2345-6789).');
+  const img = parseImage(body.image);
+  const dup = await pool.query(`SELECT 1 FROM offers WHERE post_id = $1 AND from_device = $2 AND status = 'pending'`, [postId, dev.id]);
+  if (dup.rowCount) throw new HttpError(409, 'Ya tenés una oferta esperando respuesta para este canje.');
+  rateLimit(`offer:${dev.id}`, 20);
+  const ins = await pool.query(
+    `INSERT INTO offers (post_id, from_device, from_name, title, description, image, image_type, wa_phone)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [postId, dev.id, dev.name, title, str(body.desc, 300), img.buf, img.type, wa]
+  );
+  const row = await offerById(ins.rows[0].id);
+  const base = publicBase(req);
+  send(req, res, 200, { offer: shapeOffer(row, base, dev.id) });
+  notifyOffer(row, base).catch(e => console.error('push oferta falló', e.message));
+}
+
+async function listOffers(req, res) {
+  const dev = deviceOf(req);
+  const base = publicBase(req);
+  const received = await pool.query(
+    `SELECT ${OFFER_COLS} FROM offers o JOIN posts p ON p.id = o.post_id
+      WHERE p.author_id = $1 AND o.status <> 'cancelled' AND NOT p.hidden ORDER BY o.created_at DESC LIMIT 100`, [dev.id]);
+  const sent = await pool.query(
+    `SELECT ${OFFER_COLS} FROM offers o JOIN posts p ON p.id = o.post_id
+      WHERE o.from_device = $1 ORDER BY o.created_at DESC LIMIT 100`, [dev.id]);
+  send(req, res, 200, {
+    received: received.rows.map(r => shapeOffer(r, base, dev.id)),
+    sent: sent.rows.map(r => shapeOffer(r, base, dev.id)),
+  });
+}
+
+async function getOfferImage(req, res, id) {
+  const { rows } = await pool.query('SELECT image, image_type FROM offers WHERE id = $1', [id]);
+  if (!rows.length) throw new HttpError(404, 'Foto no encontrada.');
+  res.writeHead(200, { 'Content-Type': rows[0].image_type, 'Cache-Control': 'public, max-age=31536000, immutable', ...corsHeaders(req) });
+  res.end(rows[0].image);
+}
+
+async function respondOffer(req, res, id) {
+  const dev = deviceOf(req);
+  const body = await readJson(req);
+  const row = await offerById(id);
+  if (!row) throw new HttpError(404, 'La oferta no existe.');
+  if (row.author_id !== dev.id) throw new HttpError(403, 'Solo quien publicó puede responder.');
+  if (row.status !== 'pending') throw new HttpError(409, 'Esta oferta ya fue respondida.');
+  const status = body.accept === true ? 'accepted' : 'rejected';
+  await pool.query(`UPDATE offers SET status = $2, responded_at = now() WHERE id = $1`, [id, status]);
+  const updated = await offerById(id);
+  const base = publicBase(req);
+  send(req, res, 200, { offer: shapeOffer(updated, base, dev.id) });
+  notifyOfferResponse(updated, base).catch(e => console.error('push respuesta falló', e.message));
+}
+
+async function cancelOffer(req, res, id) {
+  const dev = deviceOf(req);
+  const row = await offerById(id);
+  if (!row) throw new HttpError(404, 'La oferta no existe.');
+  if (row.from_device !== dev.id) throw new HttpError(403, 'Solo quien ofreció puede cancelarla.');
+  if (row.status !== 'pending') throw new HttpError(409, 'Esta oferta ya fue respondida.');
+  await pool.query(`UPDATE offers SET status = 'cancelled', responded_at = now() WHERE id = $1`, [id]);
+  send(req, res, 200, { ok: true });
 }
 
 // ---------- logros: mis estadísticas para el rango ----------
@@ -457,6 +571,29 @@ async function notifyInterest(postId, dev, base) {
   console.log(`push: interés en ${postId} → ${r.sent} enviados`);
 }
 
+async function pushToDevice(deviceId, payload) {
+  if (!vapidPublic) return;
+  const subs = await pool.query('SELECT endpoint, p256dh, auth FROM push_subs WHERE device_id = $1', [deviceId]);
+  if (subs.rows.length) await sendPush(subs.rows, JSON.stringify(payload));
+}
+async function notifyOffer(row, base) {
+  await pushToDevice(row.author_id, {
+    type: 'offer', post_id: row.post_id, offer_id: row.id,
+    title: `🔄 ${row.from_name} te ofrece un canje`,
+    body: `"${row.title}" por tu "${row.post_title}". Tocá para verlo.`,
+    url: `?offer=${row.id}`, image: `${base}/api/offers/${row.id}/image`, tag: `offer-${row.id}`,
+  });
+}
+async function notifyOfferResponse(row, base) {
+  const ok = row.status === 'accepted';
+  await pushToDevice(row.from_device, {
+    type: 'offer_resp', post_id: row.post_id, offer_id: row.id,
+    title: ok ? `✅ ¡${row.author_name} aceptó tu canje!` : `❌ ${row.author_name} rechazó tu oferta`,
+    body: ok ? `"${row.title}" por "${row.post_title}". Coordiná por WhatsApp.` : `Tu "${row.title}" por "${row.post_title}". ¡Probá con otro canje!`,
+    url: `?offer=${row.id}`, image: `${base}/api/posts/${row.post_id}/image`, tag: `offer-resp-${row.id}`,
+  });
+}
+
 // Avisa a todos los suscriptos (menos a quien publicó). Corre en segundo plano.
 async function notifyNewPost(post, authorId) {
   if (!vapidPublic) return;
@@ -537,6 +674,14 @@ async function handle(req, res) {
 
   if (parts[1] === 'notifications' && req.method === 'GET' && parts.length === 2) return notifications(req, res, url);
   if (parts[1] === 'me' && parts[2] === 'stats' && req.method === 'GET') return myStats(req, res);
+  if (parts[1] === 'offers') {
+    if (parts.length === 2 && req.method === 'GET') return listOffers(req, res);
+    const oid = parts[2];
+    if (!UUID_RE.test(oid || '')) throw new HttpError(404, 'La oferta no existe.');
+    if (parts.length === 4 && parts[3] === 'image' && req.method === 'GET') return getOfferImage(req, res, oid);
+    if (parts.length === 4 && parts[3] === 'respond' && req.method === 'POST') return respondOffer(req, res, oid);
+    if (parts.length === 4 && parts[3] === 'cancel' && req.method === 'POST') return cancelOffer(req, res, oid);
+  }
   if (parts[1] === 'geocode' && parts[2] === 'reverse' && req.method === 'GET') return reverseGeocode(req, res, url);
   if (parts[1] === 'push') {
     if (parts[2] === 'key' && req.method === 'GET') return pushKey(req, res);
@@ -555,6 +700,7 @@ async function handle(req, res) {
     if (parts.length === 4 && req.method === 'GET' && parts[3] === 'image') return getImage(req, res, id);
     if (parts.length === 4 && req.method === 'POST') {
       if (parts[3] === 'interest') return addInterest(req, res, id);
+      if (parts[3] === 'offers') return createOffer(req, res, id);
       if (parts[3] === 'gone') return setGone(req, res, id);
       if (parts[3] === 'report') return reportPost(req, res, id);
     }

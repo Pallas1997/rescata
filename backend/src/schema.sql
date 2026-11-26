@@ -69,3 +69,21 @@ ALTER TABLE posts ADD COLUMN IF NOT EXISTS price    BIGINT;                     
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS swap_for TEXT NOT NULL DEFAULT '';       -- qué acepta a cambio
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS wa_phone TEXT NOT NULL DEFAULT '';       -- WhatsApp (formato 549...)
 CREATE INDEX IF NOT EXISTS posts_kind_idx ON posts (kind);
+
+-- Ofertas de canje: "te ofrezco esto por lo tuyo"
+CREATE TABLE IF NOT EXISTS offers (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_id      UUID NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  from_device  TEXT NOT NULL,
+  from_name    TEXT NOT NULL DEFAULT 'Alguien',
+  title        TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 60),
+  description  TEXT NOT NULL DEFAULT '' CHECK (char_length(description) <= 300),
+  image        BYTEA NOT NULL,
+  image_type   TEXT NOT NULL DEFAULT 'image/jpeg',
+  wa_phone     TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'pending',   -- pending | accepted | rejected | cancelled
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  responded_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS offers_post_idx ON offers (post_id);
+CREATE INDEX IF NOT EXISTS offers_from_idx ON offers (from_device);
